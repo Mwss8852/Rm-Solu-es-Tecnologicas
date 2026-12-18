@@ -8,70 +8,77 @@ export function HeroBackdrop() {
   const [videoError, setVideoError] = useState(false);
 
   useEffect(() => {
-    const el = wrap.current;
     const video = videoRef.current;
+    const container = wrap.current;
 
-    if (!el || !video) return;
+    if (!video || !container) return;
 
-    let visible = true;
+    let active = true;
+    let observer: IntersectionObserver | undefined;
 
-    // Configurações importantes para Safari e iPhone.
     video.muted = true;
     video.defaultMuted = true;
     video.playsInline = true;
 
-    const playVideo = () => {
-      if (!visible || document.visibilityState === "hidden") return;
+    const startVideo = async () => {
+      if (!active || document.visibilityState === "hidden") return;
 
-      video.muted = true;
-      video.playsInline = true;
+      try {
+        video.muted = true;
 
-      if (video.paused) {
-        video.play().catch((error) => {
-          console.warn(
-            "Não foi possível iniciar o vídeo do Hero:",
-            error
-          );
-        });
+        if (video.readyState < 2) {
+          video.load();
+        }
+
+        await video.play();
+      } catch (error) {
+        console.warn("Autoplay do vídeo não iniciado:", error);
       }
     };
 
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        visible = entry.isIntersecting;
-
-        if (visible) {
-          playVideo();
-        } else {
-          video.pause();
-        }
-      },
-      { threshold: 0.01 }
-    );
+    const handleCanPlay = () => {
+      startVideo();
+    };
 
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
-        playVideo();
+        startVideo();
       } else {
         video.pause();
       }
     };
 
-    video.addEventListener("canplay", playVideo);
+    video.addEventListener("loadeddata", handleCanPlay);
+    video.addEventListener("canplay", handleCanPlay);
     document.addEventListener("visibilitychange", handleVisibility);
 
-    observer.observe(el);
-    playVideo();
+    if ("IntersectionObserver" in window) {
+      observer = new IntersectionObserver(
+        ([entry]) => {
+          if (entry.isIntersecting) {
+            startVideo();
+          } else {
+            video.pause();
+          }
+        },
+        { threshold: 0 }
+      );
+
+      observer.observe(container);
+    }
+
+    // Tenta iniciar imediatamente e novamente quando estiver pronto.
+    startVideo();
 
     return () => {
-      observer.disconnect();
-      video.removeEventListener("canplay", playVideo);
+      active = false;
+      observer?.disconnect();
+      video.removeEventListener("loadeddata", handleCanPlay);
+      video.removeEventListener("canplay", handleCanPlay);
       document.removeEventListener("visibilitychange", handleVisibility);
       video.pause();
     };
   }, []);
-
-  const videoUrl = site.media.video;
 
   return (
     <div className="hero__bg" ref={wrap} aria-hidden="true">
@@ -85,16 +92,17 @@ export function HeroBackdrop() {
         <video
           ref={videoRef}
           className="hero__bg-main"
-          src={videoUrl}
+          src={site.media.video}
           poster={site.media.videoPoster}
           autoPlay
           muted
           loop
           playsInline
+          webkit-playsinline="true"
           preload="auto"
           tabIndex={-1}
           onError={() => {
-            console.error("Erro ao carregar vídeo:", videoUrl);
+            console.error("Erro ao carregar vídeo:", site.media.video);
             setVideoError(true);
           }}
         />
